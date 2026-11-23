@@ -119,7 +119,9 @@ class TaskLogController extends Controller
     public function staffIndex(Request $request)
     {
         $user  = Auth::user();
-        $cycle = AppraisalCycle::where('is_active', true)->first();
+        // Supervisors can switch to an earlier month they have not submitted yet (?cycle=ID)
+        $cycleOptions = AppraisalCycle::availableFor($user);
+        $cycle = AppraisalCycle::resolveFor($user, $request->query('cycle'));
         $type  = $this->resolveLogType($request);
 
         $allTasks = $cycle
@@ -138,7 +140,7 @@ class TaskLogController extends Controller
 
         $tasks = $type ? $allTasks->where('log_type', $type)->values() : $allTasks;
 
-        return view('staff.tasks', compact('user', 'cycle', 'tasks', 'type', 'typeCounts'));
+        return view('staff.tasks', compact('user', 'cycle', 'cycleOptions', 'tasks', 'type', 'typeCounts'));
     }
 
     // -------------------------------------------------------
@@ -148,7 +150,8 @@ class TaskLogController extends Controller
     {
         $request->validate($this->taskRules(), $this->taskMessages());
 
-        $cycle = AppraisalCycle::where('is_active', true)->firstOrFail();
+        $cycle = AppraisalCycle::resolveFor(Auth::user(), $request->input('cycle_id'));
+        abort_unless($cycle, 404, 'No active appraisal cycle.');
 
         if (!$cycle->isOpenFor(Auth::user())) {
             return back()->with('error', "The deadline for {$cycle->name} has passed, so task logging is closed. Contact HR for an extension.");

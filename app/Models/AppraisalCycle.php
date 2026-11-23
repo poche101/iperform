@@ -28,6 +28,45 @@ class AppraisalCycle extends Model
         return $this->isOpenForStaff();
     }
 
+    /**
+     * Cycles a user may work on for their OWN appraisal and task log.
+     * Everyone gets the active cycle. Supervisors also get earlier cycles whose appraisal
+     * they have not submitted yet (no appraisal at all, or still drafting), newest first.
+     */
+    public static function availableFor(User $user)
+    {
+        $active = static::active();
+        if (!$active) {
+            return collect();
+        }
+        if (!$user->isSupervisor()) {
+            return collect([$active]);
+        }
+
+        $submitted = Appraisal::where('staff_id', $user->id)->where('status', '!=', 'drafting')->pluck('cycle_id');
+
+        return static::where('id', $active->id)
+            ->orWhere(function ($q) use ($active, $submitted) {
+                $q->where('start_date', '<', $active->start_date)->whereNotIn('id', $submitted);
+            })
+            ->orderByDesc('start_date')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /** The cycle the user asked for if they are allowed to use it, otherwise the active cycle. */
+    public static function resolveFor(User $user, $requestedId): ?self
+    {
+        $options = static::availableFor($user);
+        if ($requestedId) {
+            $match = $options->firstWhere('id', (int) $requestedId);
+            if ($match) {
+                return $match;
+            }
+        }
+        return static::active();
+    }
+
     public function appraisals()
     {
         return $this->hasMany(Appraisal::class, 'cycle_id');

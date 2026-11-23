@@ -34,10 +34,13 @@ class AppraisalController extends Controller
     }
 
     /** Staff: view own appraisal for the current active cycle (creates a draft if none exists yet) */
-    public function staffShow()
+    public function staffShow(Request $request)
     {
         $user = Auth::user();
-        $cycle = $this->activeCycle();
+        $this->activeCycle(); // 404 if no cycle is active
+        // Supervisors can pick an earlier month they have not submitted yet (?cycle=ID)
+        $cycleOptions = AppraisalCycle::availableFor($user);
+        $cycle = AppraisalCycle::resolveFor($user, $request->query('cycle'));
         $appraisal = Appraisal::with(['kras','tasks','innovations','competencies'])
             ->where('staff_id', $user->id)
             ->where('cycle_id', $cycle->id)
@@ -71,9 +74,10 @@ class AppraisalController extends Controller
 
 
         return view('appraisal.show', [
-            'appraisal' => $appraisal,
-            'cycle'     => $cycle,
-            'readOnly'  => !$this->isEditableByStaff($appraisal),
+            'appraisal'    => $appraisal,
+            'cycle'        => $cycle,
+            'cycleOptions' => $cycleOptions,
+            'readOnly'     => !$this->isEditableByStaff($appraisal),
         ]);
     }
 

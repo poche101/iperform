@@ -28,11 +28,24 @@
   </div>
 </div>
 
+{{-- Supervisors: pick an earlier month that has not been submitted yet --}}
+@if(isset($cycleOptions) && $cycleOptions->count() > 1)
+<form method="GET" action="{{ route('staff.appraisal') }}" class="mb-5 flex flex-wrap items-center gap-2 bg-[#faf8ff] border border-[#AFA9EC] rounded-xl px-4 py-3">
+  <label class="text-sm font-medium text-[#3C3489]">Appraisal month</label>
+  <select name="cycle" onchange="this.form.submit()" class="px-3 py-2 border border-[#e0daf5] rounded-lg text-sm bg-white focus:outline-none focus:border-[#7F77DD]">
+    @foreach($cycleOptions as $opt)
+      <option value="{{ $opt->id }}" {{ $cycle->id === $opt->id ? 'selected' : '' }}>{{ $opt->name }}{{ $opt->is_active ? ' (current)' : ' — not submitted' }}</option>
+    @endforeach
+  </select>
+  <span class="text-xs text-gray-500">Earlier months you have not submitted stay open for you.</span>
+</form>
+@endif
+
 <div class="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 mb-5 text-sm text-blue-700 flex items-start gap-2">
   <i class="ti ti-info-circle mt-0.5 flex-shrink-0"></i>
   <div>
     This appraisal builds automatically from the tasks you log. To add or update a KRA, task, or idea, go to
-    <a href="{{ route('staff.tasks') }}" class="font-semibold underline hover:text-blue-800">Tasks</a> and log it there — it will appear here once saved.
+    <a href="{{ route('staff.tasks', $cycle && !$cycle->is_active ? ['cycle' => $cycle->id] : []) }}" class="font-semibold underline hover:text-blue-800">Tasks</a> and log it there — it will appear here once saved.
   </div>
 </div>
 

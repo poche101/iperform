@@ -48,6 +48,19 @@
   @include('partials.notification-bell')
 </div>
 
+{{-- Supervisors: switch to an earlier month that has not been submitted yet --}}
+@if(isset($cycleOptions) && $cycleOptions->count() > 1)
+<form method="GET" action="{{ route('staff.tasks') }}" class="mb-5 flex flex-wrap items-center gap-2 bg-[#faf8ff] border border-[#AFA9EC] rounded-xl px-4 py-3">
+  <label class="text-sm font-medium text-[#3C3489]">Month</label>
+  <select name="cycle" onchange="this.form.submit()" class="px-3 py-2 border border-[#e0daf5] rounded-lg text-sm bg-white focus:outline-none focus:border-[#7F77DD]">
+    @foreach($cycleOptions as $opt)
+      <option value="{{ $opt->id }}" {{ $cycle && $cycle->id === $opt->id ? 'selected' : '' }}>{{ $opt->name }}{{ $opt->is_active ? ' (current)' : ' — not submitted' }}</option>
+    @endforeach
+  </select>
+  <span class="text-xs text-gray-500">Tasks you log below go into the month shown here.</span>
+</form>
+@endif
+
 {{-- Log a task form --}}
 <div class="bg-white border border-[#e0daf5] rounded-xl p-4 sm:p-5 mb-5">
   <div class="font-semibold text-gray-800 mb-4">Log a task</div>
@@ -62,6 +75,7 @@
 
   <form method="POST" action="{{ route('staff.tasks.store') }}">
     @csrf
+    @if($cycle)<input type="hidden" name="cycle_id" value="{{ $cycle->id }}">@endif
 
     {{-- Category first: choosing it renames the Title label below --}}
     <div class="mb-4">
