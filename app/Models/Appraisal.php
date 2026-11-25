@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class Appraisal extends Model
 {
     /** Marks taken off the overall performance score for every query issued to the staff. */
-    public const QUERY_PENALTY = 2;
+    public const QUERY_PENALTY = 10;
 
     /** Number of queries recorded by Staff Performance (kept inside the section7_misconduct JSON). */
     public function queryCount(): int
