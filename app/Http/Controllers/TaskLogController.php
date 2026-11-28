@@ -222,10 +222,17 @@ class TaskLogController extends Controller
             'completion_percentage' => $request->completion_percentage ?? 0,
         ]);
 
-        // Keep the linked appraisal entry (KRA/Task/Innovation) in sync with the edit
-        if ($taskLog->appraisal_id && $appraisal = Appraisal::find($taskLog->appraisal_id)) {
-            $this->syncToAppraisal($taskLog, $appraisal);
+        // Keep the linked appraisal entry (KRA/Task/Innovation) in sync with the edit.
+        // Older tasks may have no appraisal link yet: find or create it for this staff + cycle.
+        $appraisal = $taskLog->appraisal_id ? Appraisal::find($taskLog->appraisal_id) : null;
+        if (!$appraisal) {
+            $appraisal = Appraisal::firstOrCreate(
+                ['staff_id' => $taskLog->staff_id, 'cycle_id' => $taskLog->cycle_id],
+                ['supervisor_id' => Auth::user()->supervisor_id, 'status' => 'drafting']
+            );
+            $taskLog->update(['appraisal_id' => $appraisal->id]);
         }
+        $this->syncToAppraisal($taskLog, $appraisal);
 
         return back()->with('success', 'Task updated successfully.');
     }
@@ -238,28 +245,33 @@ class TaskLogController extends Controller
             default                                        => AppraisalTask::class,   // Routine
         };
 
-        // Check if this task is already linked
+        // If the category was changed, the old row lives in a different table: remove it so the
+        // appraisal never keeps a stale copy of the same task.
+        foreach ([AppraisalKra::class, AppraisalTask::class, AppraisalInnovation::class] as $other) {
+            if ($other !== $model) {
+                $other::where('appraisal_id', $appraisal->id)->where('task_log_id', $taskLog->id)->delete();
+            }
+        }
+
         $existing = $model::where('appraisal_id', $appraisal->id)
                           ->where('task_log_id', $taskLog->id)
                           ->first();
 
         if ($existing) {
-            $existing->update([
-                'achievement'           => $taskLog->details,
-                'performance'           => $taskLog->details,
-                'impact'                => $taskLog->details,
+            $fields = [
                 'completion_percentage' => $taskLog->completion_percentage,
                 'staff_score'           => $taskLog->self_score,
-            ]);
+            ];
 
-            // Category may have changed on edit — keep the title/target/impact fields aligned too
             if ($model === AppraisalKra::class) {
-                $existing->update(['kra' => $taskLog->title, 'target' => $taskLog->target]);
+                $fields += ['kra' => $taskLog->title, 'target' => $taskLog->target, 'achievement' => $taskLog->details];
             } elseif ($model === AppraisalInnovation::class) {
-                $existing->update(['idea' => $taskLog->title]);
+                $fields += ['idea' => $taskLog->title, 'impact' => $taskLog->details];
             } else {
-                $existing->update(['task' => $taskLog->title]);
+                $fields += ['task' => $taskLog->title, 'performance' => $taskLog->details];
             }
+
+            $existing->update($fields);
         } else {
             $sn = $model::where('appraisal_id', $appraisal->id)->max('sn') ?? 0;
 
@@ -297,6 +309,11 @@ class TaskLogController extends Controller
 
         if ($this->staffCycleClosed($taskLog)) {
             return back()->with('error', 'The deadline for this cycle has passed, so this task can no longer be deleted.');
+        }
+
+        // The appraisal rows only get their link nulled when a task is deleted, so remove them explicitly
+        foreach ([AppraisalKra::class, AppraisalTask::class, AppraisalInnovation::class] as $rowModel) {
+            $rowModel::where('task_log_id', $taskLog->id)->delete();
         }
 
         $taskLog->delete();
