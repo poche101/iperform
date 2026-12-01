@@ -41,7 +41,7 @@ Route::get('/login/kingschat', [KingsChatAuthController::class, 'start'])
     ->name('login.kingschat');
 // Signs the person in on this site, then sends them to their appraisal home.
 Route::get('/login/kingschat/finish', [KingsChatAuthController::class, 'finish'])
-    ->middleware('throttle:20,1')
+    ->middleware(['guest', 'throttle:20,1'])
     ->name('login.kingschat.finish');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middleware('auth');
 

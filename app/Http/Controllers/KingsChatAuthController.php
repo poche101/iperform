@@ -247,7 +247,7 @@ class KingsChatAuthController extends Controller
         if (! $user) {
             $user = User::whereRaw('LOWER(username) = ?', [$handle])->first();
 
-            if ($user && $user->kc_user_id && $user->kc_user_id !== $kcUserId) {
+            if ($user && $user->kc_user_id !== null && $user->kc_user_id !== '' && $user->kc_user_id !== $kcUserId) {
                 Log::warning('KingsChat account already linked to a different iPerform user', [
                     'user' => $user->id,
                 ]);

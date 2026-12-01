@@ -12,7 +12,8 @@
   <h1 class="text-xl font-bold text-gray-900">KingsChat notifications</h1>
   <p class="text-sm text-gray-500">
     Staff, supervisors, and Staff Performance receive a KingsChat message when an appraisal is submitted, graded, or approved.
-    A person only receives it after their KingsChat user ID is saved. That happens when they sign in with KingsChat.
+    iPerform looks up each person by their username, which must be their KingsChat handle, without the @.
+    KingsChat only delivers the message after that person has signed in with KingsChat once. If they delete that chat, they have to sign in again.
   </p>
   <p class="text-sm {{ $linked ? 'text-emerald-600' : 'text-amber-600' }}">
     {{ $linked }} of {{ $people }} people can receive KingsChat messages.
@@ -31,7 +32,7 @@
       Send a test to my KingsChat
     </button>
   </form>
-  <p class="text-[11px] text-gray-400">The test goes to the KingsChat user ID on your own iPerform account.</p>
+  <p class="text-[11px] text-gray-400">The test looks up your iPerform username on KingsChat and sends the message to that account.</p>
   <a href="{{ route('hr.dashboard') }}" class="block text-center text-sm text-gray-400 hover:text-[#3C3489]">Back to dashboard</a>
 </div>
 </body>
