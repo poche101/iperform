@@ -22,6 +22,7 @@ class User extends Authenticatable
         'title',
         'supervisor_id',
         'is_staff',
+        'kc_user_id',
     ];
 
     protected $hidden = ['password', 'remember_token'];

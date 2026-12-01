@@ -218,6 +218,11 @@
         <label class="block text-xs font-medium text-gray-500 mb-1">Designation</label>
         <input id="edit-designation" name="designation" class="w-full px-3 py-2 border border-[#e0daf5] rounded-lg text-sm focus:outline-none focus:border-[#7F77DD]">
       </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-500 mb-1">KingsChat user ID</label>
+        <input id="edit-kc-user-id" name="kc_user_id" class="w-full px-3 py-2 border border-[#e0daf5] rounded-lg text-sm focus:outline-none focus:border-[#7F77DD]" placeholder="Filled when they sign in with KingsChat">
+        <p class="text-[11px] text-gray-400 mt-1">Leave blank until they sign in with KingsChat. Appraisal messages go only to people who have this ID.</p>
+      </div>
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="block text-xs font-medium text-gray-500 mb-1">Role</label>
@@ -321,6 +326,7 @@ function editUser(user, routeUrl) {
   document.getElementById('edit-username').value = user.username || '';
   document.getElementById('edit-department').value = user.department || '';
   document.getElementById('edit-designation').value = user.designation || '';
+  document.getElementById('edit-kc-user-id').value = user.kc_user_id || '';
 
   document.getElementById('edit-role-select').value = user.role;
 

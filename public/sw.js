@@ -1,9 +1,9 @@
-const CACHE_NAME = 'iperform-v1';
+const CACHE_NAME = 'iperform-v2';
 const OFFLINE_URL = '/offline';
 
-// Assets to cache on install
+// Assets to cache on install. The site root is left out: KingsChat returns
+// the browser there, and a cached copy of that navigation swallowed the redirect.
 const STATIC_ASSETS = [
-    '/',
     '/offline',
     'https://cdn.tailwindcss.com',
     'https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css',
@@ -43,6 +43,18 @@ self.addEventListener('fetch', event => {
 
     // Never intercept POST/PUT/DELETE — let Laravel handle CSRF properly
     if (request.method !== 'GET') return;
+
+    // KingsChat sends the browser to "/" and then to the sign-in handoff.
+    // Let the browser follow those itself. Intercepting them drops the redirect.
+    if (
+        url.pathname === '/' ||
+        url.pathname.startsWith('/login/kingschat') ||
+        url.searchParams.has('code') ||
+        url.searchParams.has('origin') ||
+        url.searchParams.has('ticket')
+    ) {
+        return;
+    }
 
     // Navigation requests — network first, offline fallback
     if (request.mode === 'navigate') {

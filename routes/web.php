@@ -13,10 +13,16 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\HrNotificationController;
 use App\Http\Controllers\KingsChatSenderController;
 use App\Http\Controllers\KingsChatAuthController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn() => redirect()->route('login'));
+// Site root is also the redirect URL registered on the KingsChat app.
+// A normal visit goes to login. A return from KingsChat (GET or POST) is signed in.
+Route::match(['GET', 'POST'], '/', [KingsChatAuthController::class, 'callback'])
+    ->middleware('throttle:20,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('kingschat.callback');
 
 // Offline fallback page for PWA
 Route::get('/offline', fn() => view('offline'))->name('offline');
@@ -24,18 +30,19 @@ Route::get('/offline', fn() => view('offline'))->name('offline');
 // Auth
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login')->middleware('guest');
 Route::post('/login', [AuthController::class, 'login'])->middleware('guest');
-// KingsChat sign-in (Developer API). Only for accounts whose username is the user's KingsChat handle.
-// 1) the button sends the browser to KingsChat's login page
+// KingsChat sign-in. Only for accounts whose username is the user's KingsChat handle.
+// The login button talks to the SDK, then posts the access token here (same site).
+Route::post('/login/kingschat', [KingsChatAuthController::class, 'token'])
+    ->middleware(['guest', 'throttle:10,1'])
+    ->name('login.kingschat.token');
+// Full-page fallback if the popup is blocked. KingsChat then returns to "/".
 Route::get('/login/kingschat', [KingsChatAuthController::class, 'start'])
     ->middleware(['guest', 'throttle:10,1'])
     ->name('login.kingschat');
-// 2) KingsChat form-POSTs the login code to the redirect URL registered on the app: the site root.
-//    It is a cross-site POST, so it carries no CSRF token; it is protected by the one-time `origin`
-//    state and by exchanging the code with KingsChat server-side.
-Route::post('/', [KingsChatAuthController::class, 'callback'])
+// Signs the person in on this site, then sends them to their appraisal home.
+Route::get('/login/kingschat/finish', [KingsChatAuthController::class, 'finish'])
     ->middleware('throttle:20,1')
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
-    ->name('kingschat.callback');
+    ->name('login.kingschat.finish');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middleware('auth');
 
 // Forgot / reset password (guests, via emailed link)
@@ -129,6 +136,7 @@ Route::middleware(['auth'])->prefix('hr')->name('hr.')->group(function () {
     // KingsChat notification sender: HR connects the KingsChat account that messages are sent from
     Route::get('/kingschat', [KingsChatSenderController::class, 'show'])->name('kingschat');
     Route::post('/kingschat', [KingsChatSenderController::class, 'store'])->name('kingschat.store');
+    Route::post('/kingschat/test', [KingsChatSenderController::class, 'test'])->name('kingschat.test');
 
     // HR bell: live feed of submitted appraisals (full name: hr.notifications.appraisals)
     Route::get('/notifications/appraisals', [HrNotificationController::class, 'appraisals'])

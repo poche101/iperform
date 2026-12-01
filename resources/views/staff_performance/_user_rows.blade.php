@@ -6,6 +6,11 @@
         {{ strtoupper(substr($u->name, 0, 1)) }}{{ strtoupper(substr(explode(' ', $u->name)[1] ?? '', 0, 1)) }}
       </div>
       <span class="font-medium text-gray-900 user-name">{{ $u->name }}</span>
+      @if($u->kc_user_id)
+        <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">KingsChat</span>
+      @else
+        <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-400">No KingsChat</span>
+      @endif
     </div>
   </td>
   <td class="py-3 px-4 text-[#534AB7] font-mono text-xs">{{ $u->username }}</td>

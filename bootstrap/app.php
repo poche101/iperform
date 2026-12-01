@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // KingsChat posts the authorization code here from outside our site, so it can't carry a CSRF token.
         $middleware->validateCsrfTokens(except: [
+            '/',
             'login/kingschat/callback',
         ]);
     })

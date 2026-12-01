@@ -56,7 +56,7 @@
 
   <a href="{{ route('login.kingschat') }}"
     class="w-full flex items-center justify-center gap-2 border border-[#3C3489] text-[#3C3489] py-2.5 rounded-lg font-medium text-sm hover:bg-[#eeedfe] transition">
-    <img src="/images/kc.png" alt="KingsChat logo" style="width:22px; height:22px;">
+    <img src="/images/kc.png" alt="" style="width:22px; height:22px;">
     <span>Continue with KingsChat</span>
   </a>
 </div>

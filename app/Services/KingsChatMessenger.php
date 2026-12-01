@@ -21,10 +21,15 @@ class KingsChatMessenger
 {
     private const ENDPOINT = 'https://connect.kingsch.at/developer/api/messages';
 
+    public ?string $lastError = null;
+
     public function send(User $user, string $text): bool
     {
         if (! $user->kc_user_id) {
-            return false; // never signed in with KingsChat
+            $this->lastError = $user->name . ' has no KingsChat user ID yet.';
+            Log::info('KingsChat skipped: no user ID', ['user' => $user->id]);
+
+            return false;
         }
 
         return $this->sendToId((string) $user->kc_user_id, $text, $user->id);
@@ -35,7 +40,10 @@ class KingsChatMessenger
     {
         $apiKey = config('services.kingschat.api_key');
 
+        $this->lastError = null;
+
         if (! $apiKey) {
+            $this->lastError = 'KingsChat is not configured.';
             Log::warning('KingsChat: KINGSCHAT_API_KEY is not set in .env');
             return false;
         }
@@ -50,15 +58,22 @@ class KingsChatMessenger
                     'message'      => ['body' => ['text' => ['body' => $text]]],
                 ]);
         } catch (\Throwable $e) {
+            $this->lastError = 'KingsChat could not be reached.';
             Log::warning('KingsChat send error: ' . $e->getMessage());
             return false;
         }
 
         if ($res->failed()) {
+            $error = (string) ($res->json('error') ?: '');
+            $this->lastError = match ($error) {
+                'recipient_not_found' => 'That KingsChat user ID was not found.',
+                'recipient_not_authorized' => 'That person has not allowed iPerform to message them on KingsChat.',
+                default => 'KingsChat did not accept the message.',
+            };
             Log::warning('KingsChat send failed', [
                 'user'   => $userId,
                 'status' => $res->status(),
-                'error'  => $res->json('error'),
+                'error'  => $error,
                 'body'   => $res->body(),
             ]);
             return false;

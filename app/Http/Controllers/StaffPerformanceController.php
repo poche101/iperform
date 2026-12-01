@@ -200,6 +200,7 @@ class StaffPerformanceController extends Controller
             'designation'   => 'nullable|string',
             'supervisor_id' => 'nullable|exists:users,id',
             'is_staff'      => 'nullable|boolean',
+            'kc_user_id'    => 'nullable|string|max:64',
         ]);
 
         $newSupervisorId = $request->filled('supervisor_id') ? (int) $request->supervisor_id : null;
@@ -217,6 +218,7 @@ class StaffPerformanceController extends Controller
             'supervisor_id' => $newSupervisorId,
             // Moving someone away from the supervisor role clears the flag
             'is_staff'      => $request->role === 'supervisor' && $request->boolean('is_staff'),
+            'kc_user_id'    => $request->filled('kc_user_id') ? trim($request->kc_user_id) : null,
         ];
 
         if ($request->filled('password')) {

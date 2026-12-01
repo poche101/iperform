@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\KingsChatToken;
+use App\Models\User;
+use App\Services\KingsChatMessenger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -13,8 +15,26 @@ class KingsChatSenderController extends Controller
         abort_unless(Auth::user()->isStaffPerformance(), 403);
 
         return view('staff_performance.kingschat', [
-            'connected' => KingsChatToken::exists(),
+            'linked' => User::whereNotNull('kc_user_id')->where('kc_user_id', '!=', '')->count(),
+            'people' => User::count(),
         ]);
+    }
+
+    /** Send one message to the signed-in HR user, to prove delivery. */
+    public function test(Request $request, KingsChatMessenger $messenger)
+    {
+        abort_unless(Auth::user()->isStaffPerformance(), 403);
+
+        $user = $request->user();
+        $ok = $messenger->send(
+            $user,
+            'iPerform: KingsChat notifications are connected. You can ignore this message.'
+        );
+
+        return back()->with(
+            $ok ? 'success' : 'error',
+            $ok ? 'Test message sent to your KingsChat.' : ($messenger->lastError ?: 'The test message was not sent.')
+        );
     }
 
     public function store(Request $request)
