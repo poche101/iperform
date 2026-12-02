@@ -264,7 +264,8 @@ class TaskLogController extends Controller
             ];
 
             if ($model === AppraisalKra::class) {
-                $fields += ['kra' => $taskLog->title, 'target' => $taskLog->target, 'achievement' => $taskLog->details];
+                // appraisal_kras.target cannot be NULL, so an empty Target is stored as an empty string
+                $fields += ['kra' => $taskLog->title, 'target' => $taskLog->target ?? '', 'achievement' => $taskLog->details];
             } elseif ($model === AppraisalInnovation::class) {
                 $fields += ['idea' => $taskLog->title, 'impact' => $taskLog->details];
             } else {
@@ -285,7 +286,7 @@ class TaskLogController extends Controller
 
             if ($model === AppraisalKra::class) {
                 $data['kra']         = $taskLog->title;
-                $data['target']      = $taskLog->target;
+                $data['target']      = $taskLog->target ?? '';   // column is NOT NULL
                 $data['achievement'] = $taskLog->details;
             } elseif ($model === AppraisalInnovation::class) {
                 $data['idea']   = $taskLog->title;
