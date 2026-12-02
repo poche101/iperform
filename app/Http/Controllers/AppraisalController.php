@@ -33,6 +33,16 @@ class AppraisalController extends Controller
         }
     }
 
+    /**
+     * "NOVEMBER" -> "NOVEMBER appraisal", but "NOVEMBER APPRAISAL" stays as it is,
+     * so messages never read "NOVEMBER APPRAISAL appraisal".
+     */
+    private function appraisalName(string $cycleName): string
+    {
+        $name = trim($cycleName);
+        return preg_match('/appraisal$/i', $name) ? $name : $name . ' appraisal';
+    }
+
     /** Staff: view own appraisal for the current active cycle (creates a draft if none exists yet) */
     public function staffShow(Request $request)
     {
@@ -201,7 +211,7 @@ class AppraisalController extends Controller
             // KingsChat: tell the supervisor there is an appraisal to review
             $this->kcNotify(
                 $appraisal->supervisor_id,
-                "iPerform: {$staffName} has submitted their {$cycleName} appraisal for your review.\n"
+                "iPerform: {$staffName} has submitted their {$this->appraisalName($cycleName)} for your review.\n"
                 . route('supervisor.appraisal.show', $appraisal)
             );
         }
@@ -328,7 +338,7 @@ class AppraisalController extends Controller
             // KingsChat: tell the staff their supervisor has graded them
             $this->kcNotify(
                 $appraisal->staff_id,
-                "iPerform: Your supervisor has graded your {$cycleName} appraisal and sent it to Staff Performance for final review.\n"
+                "iPerform: Your supervisor has graded your {$this->appraisalName($cycleName)} and sent it to Staff Performance for final review.\n"
                 . route('staff.appraisal.view', $appraisal)
             );
 
@@ -336,7 +346,7 @@ class AppraisalController extends Controller
             foreach (User::where('role', 'staff_performance')->pluck('id') as $hrId) {
                 $this->kcNotify(
                     $hrId,
-                    "iPerform: {$staffName}'s {$cycleName} appraisal has been graded by the supervisor and is ready for Staff Performance review.\n"
+                    "iPerform: {$staffName}'s {$this->appraisalName($cycleName)} has been graded by the supervisor and is ready for Staff Performance review.\n"
                     . route('hr.appraisal.show', $appraisal)
                 );
             }
@@ -509,14 +519,14 @@ class AppraisalController extends Controller
             // KingsChat: tell the staff their appraisal has been graded by Staff Performance
             $this->kcNotify(
                 $appraisal->staff_id,
-                "iPerform: Staff Performance has graded your {$cycleName} appraisal.\n"
+                "iPerform: Staff Performance has graded your {$this->appraisalName($cycleName)}.\n"
                 . route('staff.appraisal.view', $appraisal)
             );
 
             // KingsChat: tell the supervisor too
             $this->kcNotify(
                 $appraisal->supervisor_id,
-                "iPerform: Staff Performance has graded {$staffName}'s {$cycleName} appraisal.\n"
+                "iPerform: Staff Performance has graded {$staffName}'s {$this->appraisalName($cycleName)}.\n"
                 . route('supervisor.appraisal.show', $appraisal)
             );
         }
