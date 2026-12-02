@@ -125,7 +125,7 @@
   <i class="ti ti-info-circle mt-0.5"></i>
   <div>
     Score each section (0–10) and click <strong>Save grades</strong>. You can grade at any time.
-    Use the <strong>Comment</strong> button on any KRA, task or idea to leave feedback; comments save instantly.
+    Use the <strong>Remark</strong> button on any KRA, task or idea to leave feedback; comments save instantly.
     @if($canForward)
       After reviewing all sections, click <strong>Forward to Staff Performance</strong> to submit. You will not be able to edit after forwarding.
     @endif

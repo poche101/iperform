@@ -3,6 +3,11 @@
   $logType = $task->log_type === 'weekly' ? 'weekly' : 'daily';
   $isWeekly = $logType === 'weekly';
 
+  // Feedback stays editable until the appraisal has been forwarded to Staff Performance
+  $apprStatus = $task->appraisal?->status;
+  $feedbackLocked = in_array($apprStatus, ['with_staff_performance', 'approved'], true);
+  $scoreValue = $task->supervisor_score ?? 8;
+
   $typeBadge = $isWeekly
       ? ['label' => 'Weekly', 'class' => 'bg-indigo-100 text-indigo-700', 'icon' => 'ti-calendar-week']
       : ['label' => 'Daily',  'class' => 'bg-sky-100 text-sky-700',       'icon' => 'ti-sun'];
@@ -15,7 +20,7 @@
       $dateLabel = $task->date->format('d M Y');
   }
 @endphp
-<div class="bg-white border border-[#e0daf5] rounded-xl p-4 mb-3">
+<div class="bg-white border border-[#e0daf5] rounded-xl p-4 mb-3" x-data="{ editing: false }">
   <div class="flex items-start gap-3 {{ $graded ? '' : 'mb-3' }}">
     <div class="flex-1 min-w-0">
       <div class="font-medium text-gray-900 text-sm">{{ $task->title }}</div>
@@ -76,7 +81,7 @@
   @endif
 
   @if($graded)
-    <div class="mt-2 bg-[#faf8ff] border border-[#AFA9EC] rounded-lg p-2.5">
+    <div class="mt-2 bg-[#faf8ff] border border-[#AFA9EC] rounded-lg p-2.5" x-show="!editing">
       <div class="flex items-center gap-2 mb-1">
         <span class="text-[10px] font-medium text-[#534AB7] uppercase tracking-wider">Your feedback</span>
         <span class="ml-auto text-xs font-bold text-[#3C3489]">{{ $task->supervisor_score }}/10</span>
@@ -84,16 +89,29 @@
       @if($task->supervisor_comment)
         <div class="text-xs text-gray-600">{{ $task->supervisor_comment }}</div>
       @endif
-      <div class="text-[10px] text-gray-400 mt-1">{{ $task->reviewed_at?->format('d/m/Y, H:i') }}</div>
+      <div class="flex items-center justify-between mt-1">
+        <div class="text-[10px] text-gray-400">{{ $task->reviewed_at?->format('d/m/Y, H:i') }}</div>
+        @if(!$feedbackLocked)
+          <button type="button" @click="editing = true"
+                  class="inline-flex items-center gap-1 text-[11px] font-medium text-[#3C3489] hover:underline">
+            <i class="ti ti-pencil text-xs"></i> Edit feedback
+          </button>
+        @else
+          <span class="text-[10px] text-gray-400">Locked: appraisal already forwarded</span>
+        @endif
+      </div>
     </div>
-  @else
-    <form method="POST" action="{{ route('supervisor.tasks.grade', $task) }}" class="border-t border-[#f0edf8] pt-3">
+  @endif
+
+  @if(!$feedbackLocked)
+    <form method="POST" action="{{ route('supervisor.tasks.grade', $task) }}" class="border-t border-[#f0edf8] pt-3"
+          @if($graded) x-show="editing" x-cloak style="display:none" @endif>
       @csrf
       <div class="mb-2">
         <label class="block text-[10px] font-medium text-gray-400 uppercase tracking-wider mb-1">
-          Grade · <span class="score-display-{{ $task->id }}">8</span>/10
+          Grade · <span class="score-display-{{ $task->id }}">{{ $scoreValue }}</span>/10
         </label>
-        <input type="range" name="supervisor_score" min="0" max="10" step="1" value="8"
+        <input type="range" name="supervisor_score" min="0" max="10" step="1" value="{{ $scoreValue }}"
           oninput="document.querySelector('.score-display-{{ $task->id }}').textContent=this.value"
           class="w-full h-1.5 bg-[#e0daf5] rounded-full appearance-none cursor-pointer accent-[#3C3489]">
         <div class="flex justify-between text-[10px] text-gray-300 mt-0.5">
@@ -104,11 +122,16 @@
         <label class="block text-[10px] font-medium text-gray-400 uppercase tracking-wider mb-1">Comment</label>
         <textarea name="supervisor_comment" rows="2"
           class="w-full px-3 py-2 border border-[#e0daf5] rounded-lg text-sm focus:outline-none focus:border-[#7F77DD] resize-none"
-          placeholder="What worked well? What's the next step?"></textarea>
+          placeholder="What worked well? What's the next step?">{{ $task->supervisor_comment }}</textarea>
       </div>
-      <button type="submit" class="inline-flex items-center gap-2 bg-[#3C3489] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#26215C] transition">
-        <i class="ti ti-send"></i> Submit feedback
-      </button>
+      <div class="flex items-center gap-2">
+        <button type="submit" class="inline-flex items-center gap-2 bg-[#3C3489] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#26215C] transition">
+          <i class="ti ti-send"></i> {{ $graded ? 'Update feedback' : 'Submit feedback' }}
+        </button>
+        @if($graded)
+          <button type="button" @click="editing = false" class="px-3 py-2 text-sm text-gray-500 border border-[#e0daf5] rounded-lg hover:bg-gray-50">Cancel</button>
+        @endif
+      </div>
     </form>
   @endif
 </div>

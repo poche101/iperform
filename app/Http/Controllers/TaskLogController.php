@@ -455,6 +455,16 @@ class TaskLogController extends Controller
             'supervisor_comment' => 'nullable|string|max:1000',
         ]);
 
+        // Grades can be corrected any time until the appraisal is forwarded to Staff Performance
+        if (in_array($taskLog->appraisal?->status, ['with_staff_performance', 'approved'], true)) {
+            return back()->with('error', 'This appraisal has already been forwarded to Staff Performance, so the feedback can no longer be changed.');
+        }
+
+        // Only tell the staff again when the score or comment actually changed
+        $changed = $taskLog->status !== 'graded'
+            || (int) $taskLog->supervisor_score !== (int) $request->supervisor_score
+            || trim((string) $taskLog->supervisor_comment) !== trim((string) $request->supervisor_comment);
+
         // Update TaskLog
         $taskLog->update([
             'supervisor_score'   => $request->supervisor_score,
@@ -468,14 +478,14 @@ class TaskLogController extends Controller
         $this->syncGradeToAppraisal($taskLog);
 
         // Push the staff member; a push failure must never block grading
-        try {
+        if ($changed) try {
             $taskLog->load(['reviewer', 'staff']);
             $taskLog->staff?->notify(new \App\Notifications\TaskGraded($taskLog));
         } catch (\Throwable $e) {
             report($e);
         }
 
-        return back()->with('success', 'Feedback submitted and synced to Appraisal!');
+        return back()->with('success', $changed ? 'Feedback saved and synced to Appraisal!' : 'No changes to save.');
     }
 
     /**
