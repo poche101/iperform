@@ -28,9 +28,41 @@
   </div>
 </div>
 
+{{-- Staff with several supervisors: one appraisal per supervisor, switch between them here --}}
+@if(isset($supervisorTabs) && $supervisorTabs->count() > 1)
+@php
+  $tabLabel = ['drafting' => 'Draft', 'submitted' => 'Submitted', 'with_staff_performance' => 'With Staff Performance', 'approved' => 'Approved'];
+  $tabClass = ['drafting' => 'bg-gray-100 text-gray-600', 'submitted' => 'bg-blue-100 text-blue-700', 'with_staff_performance' => 'bg-amber-100 text-amber-700', 'approved' => 'bg-green-100 text-green-700'];
+@endphp
+<div class="mb-5">
+  <div class="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">Your appraisals — one for each supervisor</div>
+  <div class="flex flex-wrap gap-2">
+    @foreach($supervisorTabs as $tab)
+      <a href="{{ route('staff.appraisal', array_filter(['supervisor' => $tab['supervisor']->id, 'cycle' => !$cycle->is_active ? $cycle->id : null])) }}"
+         class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm border transition {{ $tab['active'] ? 'bg-[#3C3489] text-white border-[#3C3489]' : 'bg-white text-[#3C3489] border-[#AFA9EC] hover:bg-[#f5f0ff]' }}">
+        <i class="ti ti-user-check"></i> {{ $tab['supervisor']->name }}
+        <span class="text-[10px] px-1.5 py-0.5 rounded-full {{ $tab['active'] ? 'bg-white/20 text-white' : ($tabClass[$tab['status']] ?? 'bg-gray-100 text-gray-500') }}">{{ $tabLabel[$tab['status']] ?? 'Not started' }}</span>
+      </a>
+    @endforeach
+  </div>
+  <div class="text-xs text-gray-500 mt-2">This appraisal contains only the tasks you sent to <strong>{{ $currentSupervisor->name }}</strong>, and it is submitted to them alone.</div>
+</div>
+@endif
+
+{{-- Sent back for correction by the supervisor or Staff Performance --}}
+@if($appraisal->returned_at && $appraisal->status === 'drafting')
+<div class="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+  <div class="font-semibold flex items-center gap-1.5"><i class="ti ti-arrow-back-up"></i> Sent back for correction</div>
+  <div class="mt-1">{{ $appraisal->returnedBy->name ?? 'Your reviewer' }} returned this appraisal on {{ $appraisal->returned_at->format('d M Y, H:i') }}.</div>
+  <div class="mt-1.5 bg-white/70 border border-amber-200 rounded-lg px-3 py-2"><strong>What to fix:</strong> {{ $appraisal->return_reason }}</div>
+  <div class="mt-1.5 text-xs text-amber-700">Edit your tasks and scores, then submit the appraisal again.</div>
+</div>
+@endif
+
 {{-- Supervisors: pick an earlier month that has not been submitted yet --}}
 @if(isset($cycleOptions) && $cycleOptions->count() > 1)
 <form method="GET" action="{{ route('staff.appraisal') }}" class="mb-5 flex flex-wrap items-center gap-2 bg-[#faf8ff] border border-[#AFA9EC] rounded-xl px-4 py-3">
+  @if(isset($currentSupervisor) && isset($supervisorTabs) && $supervisorTabs->count() > 1)<input type="hidden" name="supervisor" value="{{ $currentSupervisor->id }}">@endif
   <label class="text-sm font-medium text-[#3C3489]">Appraisal month</label>
   <select name="cycle" onchange="this.form.submit()" class="px-3 py-2 border border-[#e0daf5] rounded-lg text-sm bg-white focus:outline-none focus:border-[#7F77DD]">
     @foreach($cycleOptions as $opt)
@@ -45,7 +77,7 @@
   <i class="ti ti-info-circle mt-0.5 flex-shrink-0"></i>
   <div>
     This appraisal builds automatically from the tasks you log. To add or update a KRA, task, or idea, go to
-    <a href="{{ route('staff.tasks', $cycle && !$cycle->is_active ? ['cycle' => $cycle->id] : []) }}" class="font-semibold underline hover:text-blue-800">Tasks</a> and log it there — it will appear here once saved.
+    <a href="{{ route('staff.tasks', array_filter(['cycle' => $cycle && !$cycle->is_active ? $cycle->id : null, 'supervisor' => (isset($supervisorTabs) && $supervisorTabs->count() > 1) ? $currentSupervisor->id : null])) }}" class="font-semibold underline hover:text-blue-800">Tasks</a> and log it there — it will appear here once saved.
   </div>
 </div>
 

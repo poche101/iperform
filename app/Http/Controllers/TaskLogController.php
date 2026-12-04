@@ -140,7 +140,19 @@ class TaskLogController extends Controller
 
         $tasks = $type ? $allTasks->where('log_type', $type)->values() : $allTasks;
 
-        return view('staff.tasks', compact('user', 'cycle', 'cycleOptions', 'tasks', 'type', 'typeCounts'));
+        $supervisors = $user->allSupervisors();
+
+        // Titles (and their targets) this person has used before, per category, newest first,
+        // so the Title box can suggest them instead of retyping the same KRA every time.
+        $savedTitles = TaskLog::where('staff_id', $user->id)
+            ->whereNotNull('title')->where('title', '!=', '')
+            ->orderByDesc('id')
+            ->get(['title', 'target', 'category'])
+            ->groupBy(fn ($t) => $t->category === 'KRA' ? 'KRA' : ($t->category === self::IDEAS_CATEGORY ? self::IDEAS_CATEGORY : 'Routine'))
+            ->map(fn ($rows) => $rows->unique(fn ($r) => mb_strtolower(trim($r->title)))->take(100)
+                ->map(fn ($r) => ['title' => trim($r->title), 'target' => (string) $r->target])->values());
+
+        return view('staff.tasks', compact('user', 'cycle', 'cycleOptions', 'tasks', 'type', 'typeCounts', 'supervisors', 'savedTitles'));
     }
 
     // -------------------------------------------------------
@@ -150,6 +162,18 @@ class TaskLogController extends Controller
     {
         $request->validate($this->taskRules(), $this->taskMessages());
 
+        // Which supervisor receives this task? Staff with several supervisors must choose one.
+        $mySupervisors = Auth::user()->allSupervisors();
+        $request->validate([
+            'supervisor_id' => [$mySupervisors->count() > 1 ? 'required' : 'nullable', Rule::in($mySupervisors->pluck('id')->all())],
+        ], [
+            'supervisor_id.required' => 'Please choose the supervisor this task is for.',
+            'supervisor_id.in'       => 'That supervisor is not assigned to you.',
+        ]);
+        $chosenSupervisorId = $request->filled('supervisor_id')
+            ? (int) $request->supervisor_id
+            : ($mySupervisors->first()?->id);
+
         $cycle = AppraisalCycle::resolveFor(Auth::user(), $request->input('cycle_id'));
         abort_unless($cycle, 404, 'No active appraisal cycle.');
 
@@ -158,19 +182,17 @@ class TaskLogController extends Controller
         }
 
         // Get current appraisal for this staff + cycle
-        $appraisal = Appraisal::firstOrCreate(
-            [
-                'staff_id' => Auth::id(),
-                'cycle_id' => $cycle->id,
-            ],
-            [
-                'supervisor_id' => Auth::user()->supervisor_id,
-                'status'        => 'drafting',
-            ]
-        );
+        // One appraisal per supervisor: the task goes into the appraisal of the supervisor chosen
+        abort_unless($chosenSupervisorId, 422, 'You have no supervisor assigned yet. Contact HR.');
+        $appraisal = Appraisal::forSupervisor(Auth::id(), $cycle->id, $chosenSupervisorId);
+
+        if (in_array($appraisal->status, ['with_staff_performance', 'approved'], true)) {
+            return back()->withInput()->with('error', 'Your appraisal for this supervisor has already gone to Staff Performance, so no more tasks can be added to it.');
+        }
 
         $taskLog = TaskLog::create($this->periodData($request) + [
             'staff_id'              => Auth::id(),
+            'supervisor_id'         => $chosenSupervisorId,
             'cycle_id'              => $cycle->id,
             'appraisal_id'          => $appraisal->id,
             'title'                 => $request->title,
@@ -187,8 +209,8 @@ class TaskLogController extends Controller
         // Automatically sync to the correct appraisal section
         $this->syncToAppraisal($taskLog, $appraisal);
 
-        // Notify the assigned supervisor
-        if ($supervisor = Auth::user()->supervisor) {
+        // Notify the supervisor the staff chose
+        if ($supervisor = ($chosenSupervisorId ? User::find($chosenSupervisorId) : null)) {
             $supervisor->notify(new \App\Notifications\TaskSubmitted($taskLog));
         }
 
@@ -203,7 +225,9 @@ class TaskLogController extends Controller
     public function staffUpdate(Request $request, TaskLog $taskLog)
     {
         abort_unless($taskLog->staff_id === Auth::id(), 403);
-        abort_if($taskLog->status === 'graded', 403, 'Cannot edit a task your supervisor has already graded.');
+        // A graded task is locked, unless the appraisal was sent back to the staff for correction
+        $sentBack = $taskLog->appraisal && $taskLog->appraisal->returned_at && $taskLog->appraisal->status === 'drafting';
+        abort_if($taskLog->status === 'graded' && !$sentBack, 403, 'Cannot edit a task your supervisor has already graded.');
 
         if ($this->staffCycleClosed($taskLog)) {
             return back()->with('error', 'The deadline for this cycle has passed, so this task can no longer be changed.');
@@ -222,16 +246,46 @@ class TaskLogController extends Controller
             'completion_percentage' => $request->completion_percentage ?? 0,
         ]);
 
+        // Moving the task to another of the staff's supervisors moves it to that supervisor's appraisal
+        $newSupervisorId = $taskLog->routedSupervisorId();
+        if ($request->filled('supervisor_id') && Auth::user()->allSupervisors()->contains('id', (int) $request->supervisor_id)) {
+            $newSupervisorId = (int) $request->supervisor_id;
+        }
+
+        // A task corrected after the appraisal was sent back needs to be graded again
+        if ($taskLog->status === 'graded') {
+            $taskLog->update(['status' => 'awaiting']);
+        }
+
         // Keep the linked appraisal entry (KRA/Task/Innovation) in sync with the edit.
         // Older tasks may have no appraisal link yet: find or create it for this staff + cycle.
-        $appraisal = $taskLog->appraisal_id ? Appraisal::find($taskLog->appraisal_id) : null;
-        if (!$appraisal) {
-            $appraisal = Appraisal::firstOrCreate(
-                ['staff_id' => $taskLog->staff_id, 'cycle_id' => $taskLog->cycle_id],
-                ['supervisor_id' => Auth::user()->supervisor_id, 'status' => 'drafting']
-            );
-            $taskLog->update(['appraisal_id' => $appraisal->id]);
+        $oldAppraisal = $taskLog->appraisal_id ? Appraisal::find($taskLog->appraisal_id) : null;
+        $appraisal    = $oldAppraisal;
+
+        if ($newSupervisorId && (!$oldAppraisal || (int) $oldAppraisal->supervisor_id !== $newSupervisorId)) {
+            $target = Appraisal::forSupervisor($taskLog->staff_id, $taskLog->cycle_id, $newSupervisorId);
+
+            if ($oldAppraisal && !in_array($oldAppraisal->status, ['drafting'], true)) {
+                return back()->with('error', 'This task is already part of an appraisal that was submitted, so it cannot be moved to another supervisor.');
+            }
+            if (in_array($target->status, ['with_staff_performance', 'approved'], true)) {
+                return back()->with('error', 'The appraisal for that supervisor has already gone to Staff Performance.');
+            }
+
+            // Take the task out of the old appraisal
+            if ($oldAppraisal) {
+                foreach ([AppraisalKra::class, AppraisalTask::class, AppraisalInnovation::class] as $rowModel) {
+                    $rowModel::where('appraisal_id', $oldAppraisal->id)->where('task_log_id', $taskLog->id)->delete();
+                }
+            }
+            $appraisal = $target;
         }
+
+        if (!$appraisal) {
+            return back()->with('error', 'You have no supervisor assigned yet. Contact HR.');
+        }
+
+        $taskLog->update(['supervisor_id' => $newSupervisorId, 'appraisal_id' => $appraisal->id]);
         $this->syncToAppraisal($taskLog, $appraisal);
 
         return back()->with('success', 'Task updated successfully.');
@@ -330,12 +384,13 @@ class TaskLogController extends Controller
         $user = Auth::user();
         [$cycle, $cycles] = $this->resolveCycle($request);
 
-        $team     = User::where('supervisor_id', $user->id)->orderBy('name')->get();
+        $team     = User::supervisedBy($user->id)->orderBy('name')->get();
         $staffIds = $team->pluck('id');
 
         // Per-staff task counts for the selected cycle (total / awaiting / graded, plus daily / weekly)
         $statsByStaff = $cycle
-            ? TaskLog::whereIn('staff_id', $staffIds)
+            ? TaskLog::visibleTo($user)
+                ->whereIn('staff_id', $staffIds)
                 ->where('cycle_id', $cycle->id)
                 ->selectRaw("staff_id,
                     count(*) as total,
@@ -352,12 +407,14 @@ class TaskLogController extends Controller
         $appraisalsByStaff = $cycle
             ? Appraisal::whereIn('staff_id', $staffIds)
                 ->where('cycle_id', $cycle->id)
+                ->where('supervisor_id', $user->id)
                 ->get()
                 ->keyBy('staff_id')
             : collect();
 
         // Ungraded task counts per cycle, so the selector can flag months that still need grading
-        $pendingByCycle = TaskLog::whereIn('staff_id', $staffIds)
+        $pendingByCycle = TaskLog::visibleTo($user)
+            ->whereIn('staff_id', $staffIds)
             ->where('status', 'awaiting')
             ->selectRaw('cycle_id, count(*) as total')
             ->groupBy('cycle_id')
@@ -377,13 +434,14 @@ class TaskLogController extends Controller
     {
         $user = Auth::user();
         abort_unless($user->isSupervisor(), 403);
-        abort_unless($staff->supervisor_id === $user->id, 403);
+        abort_unless($staff->hasSupervisor($user->id), 403);
 
         [$cycle, $cycles] = $this->resolveCycle($request);
         $type = $this->resolveLogType($request);
 
         $allTasks = $cycle
-            ? TaskLog::where('staff_id', $staff->id)
+            ? TaskLog::visibleTo($user)
+                ->where('staff_id', $staff->id)
                 ->where('cycle_id', $cycle->id)
                 ->get()
             : collect();
@@ -428,7 +486,8 @@ class TaskLogController extends Controller
             ? $buckets[$activeKey]->sortBy([['status', 'asc'], ['date', 'desc'], ['id', 'desc']])->values()
             : collect();
 
-        $pendingByCycle = TaskLog::where('staff_id', $staff->id)
+        $pendingByCycle = TaskLog::visibleTo($user)
+            ->where('staff_id', $staff->id)
             ->where('status', 'awaiting')
             ->selectRaw('cycle_id, count(*) as total')
             ->groupBy('cycle_id')
@@ -448,8 +507,8 @@ class TaskLogController extends Controller
         $user = Auth::user();
         abort_unless($user->isSupervisor(), 403);
 
-        $staffIds = User::where('supervisor_id', $user->id)->pluck('id');
-        abort_unless($staffIds->contains($taskLog->staff_id), 403);
+        // Only the supervisor this task was sent to (or the main one, for unrouted tasks) may grade it
+        abort_unless($taskLog->routedSupervisorId() === $user->id, 403);
 
         $request->validate([
             'supervisor_score'   => 'required|integer|min:0|max:10',
@@ -556,7 +615,7 @@ class TaskLogController extends Controller
         $team = User::query()
             ->when(
                 $supervisorUser,
-                fn ($q) => $q->where('supervisor_id', $supervisorUser->id),
+                fn ($q) => $q->supervisedBy($supervisorUser->id),
                 fn ($q) => $q->whereNull('supervisor_id')->where(function ($q) {
                     $q->where('role', 'staff')
                       ->orWhere(fn ($q) => $q->where('role', 'supervisor')->where('is_staff', true));
@@ -569,6 +628,7 @@ class TaskLogController extends Controller
 
         $tasks = $cycle
             ? TaskLog::with('reviewer')
+                ->when($supervisorUser, fn ($q) => $q->visibleTo($supervisorUser))
                 ->whereIn('staff_id', $staffIds)
                 ->where('cycle_id', $cycle->id)
                 ->orderByDesc('date')
@@ -583,6 +643,7 @@ class TaskLogController extends Controller
             ? Appraisal::with(['kras', 'tasks', 'innovations', 'competencies'])
                 ->whereIn('staff_id', $staffIds)
                 ->where('cycle_id', $cycle->id)
+                ->when($supervisorUser, fn ($q) => $q->where('supervisor_id', $supervisorUser->id))
                 ->get()
                 ->keyBy('staff_id')
             : collect();

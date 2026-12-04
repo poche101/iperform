@@ -58,21 +58,32 @@ class StaffPerformanceController extends Controller
     }
 
     /**
-     * Keep this cycle's unfinished appraisal pointing at the person's current supervisor.
-     * Appraisal::firstOrCreate copies supervisor_id only when the appraisal is first created.
+     * When a person's MAIN supervisor changes, move this cycle's unfinished appraisal (and the tasks
+     * in it) from the old main supervisor to the new one. Appraisals of other supervisors are left alone,
+     * and nothing moves if an appraisal for the new supervisor already exists.
      */
-    private function syncOpenAppraisalSupervisor(User $user): void
+    private function syncOpenAppraisalSupervisor(User $user, ?int $oldMainId): void
     {
-        $cycle = AppraisalCycle::where('is_active', true)->first();
+        $newMainId = $user->supervisor_id;
+        $cycle     = AppraisalCycle::where('is_active', true)->first();
 
-        if (!$cycle) {
+        if (!$cycle || !$oldMainId || !$newMainId || $oldMainId === $newMainId) {
             return;
         }
 
-        Appraisal::where('staff_id', $user->id)
-            ->where('cycle_id', $cycle->id)
-            ->whereIn('status', ['drafting', 'submitted'])
-            ->update(['supervisor_id' => $user->supervisor_id]);
+        $exists = Appraisal::where('staff_id', $user->id)->where('cycle_id', $cycle->id)
+            ->where('supervisor_id', $newMainId)->exists();
+        if ($exists) {
+            return;
+        }
+
+        $open = Appraisal::where('staff_id', $user->id)->where('cycle_id', $cycle->id)
+            ->where('supervisor_id', $oldMainId)->whereIn('status', ['drafting', 'submitted'])->first();
+
+        if ($open) {
+            $open->update(['supervisor_id' => $newMainId]);
+            TaskLog::where('appraisal_id', $open->id)->update(['supervisor_id' => $newMainId]);
+        }
     }
 
     public function dashboard(Request $request)
@@ -84,7 +95,10 @@ class StaffPerformanceController extends Controller
         $allStaffFull = $this->staffQuery()->get();
 
         $appraisals = $cycle
-            ? Appraisal::where('cycle_id', $cycle->id)->get()->keyBy('staff_id')
+            ? Appraisal::where('cycle_id', $cycle->id)->get()
+                // several appraisals per staff (one per supervisor): show the most advanced one
+                ->sortBy(fn ($a) => ['drafting' => 1, 'submitted' => 2, 'with_staff_performance' => 3, 'approved' => 4][$a->status] ?? 0)
+                ->keyBy('staff_id')
             : collect();
 
         $stats = [
@@ -225,10 +239,11 @@ class StaffPerformanceController extends Controller
             $data['password'] = Hash::make($request->password);
         }
 
+        $oldMainId = $user->supervisor_id;
         $user->update($data);
 
         if ($user->wasChanged('supervisor_id')) {
-            $this->syncOpenAppraisalSupervisor($user);
+            $this->syncOpenAppraisalSupervisor($user, $oldMainId);
         }
 
         return back()->with('success', 'User updated.');
@@ -252,7 +267,7 @@ class StaffPerformanceController extends Controller
 
         // Staff, plus supervisors who also do staff work (is_staff)
         $allStaff = $this->staffQuery()
-            ->with('supervisor')
+            ->with(['supervisor', 'additionalSupervisors'])
             ->when($search, function ($query, $search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
@@ -281,11 +296,27 @@ class StaffPerformanceController extends Controller
             return back()->withErrors(['supervisor_id' => $error]);
         }
 
+        $oldMainId = $user->supervisor_id;
         $user->update(['supervisor_id' => $newSupervisorId]);
 
-        $this->syncOpenAppraisalSupervisor($user);
+        // Additional supervisors the staff can also send tasks to
+        if ($request->boolean('extras_submitted')) {
+            $request->validate([
+                'extra_supervisors'   => 'nullable|array',
+                'extra_supervisors.*' => [Rule::exists('users', 'id')->where('role', 'supervisor')],
+            ]);
+            $extras = collect($request->input('extra_supervisors', []))
+                ->map(fn ($id) => (int) $id)
+                ->reject(fn ($id) => $id === $user->id || $id === $newSupervisorId)
+                ->unique()
+                ->values()
+                ->all();
+            $user->additionalSupervisors()->sync($extras);
+        }
 
-        return back()->with('success', "{$user->name}'s supervisor updated.");
+        $this->syncOpenAppraisalSupervisor($user, $oldMainId);
+
+        return back()->with('success', "{$user->name}'s supervisors updated.");
     }
 
     public function cycles()

@@ -1,0 +1,14 @@
+iPerform update - one appraisal per supervisor
+===============================================
+1. Unzip this over your project (same folder names; say yes to overwrite).
+2. php artisan migrate        (only needed if you have not run the earlier multi-supervisor migration)
+3. php artisan optimize:clear
+No new database change is needed for this part.
+
+What changed
+- A staff with several supervisors now has a separate appraisal for each supervisor.
+- My Appraisal shows a tab per supervisor; each is submitted only to its own supervisor.
+- Tasks go into the appraisal of the supervisor chosen on the task form; editing a task and
+  choosing another supervisor moves it to that supervisor's appraisal (while still a draft).
+- Supervisor lists, HR supervisor pages and the dashboards only show the appraisal for that supervisor.
+- Changing a person's MAIN supervisor moves their open appraisal; other supervisors' appraisals stay.

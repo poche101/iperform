@@ -13,11 +13,12 @@ class SupervisorController extends Controller
     {
         $user  = Auth::user();
         $cycle = AppraisalCycle::where('is_active', true)->first();
-        $staff = User::where('supervisor_id', $user->id)->get();
+        $staff = User::supervisedBy($user->id)->get();
 
         $appraisals = $cycle
             ? Appraisal::with('staff')
                 ->where('cycle_id', $cycle->id)
+                ->where('supervisor_id', $user->id)
                 ->whereIn('staff_id', $staff->pluck('id'))
                 ->get()
                 ->keyBy('staff_id')
@@ -37,10 +38,11 @@ class SupervisorController extends Controller
     {
         $user  = Auth::user();
         $cycle = AppraisalCycle::where('is_active', true)->first();
-        $staff = User::where('supervisor_id', $user->id)->get();
+        $staff = User::supervisedBy($user->id)->get();
 
         $appraisals = $cycle
             ? Appraisal::where('cycle_id', $cycle->id)
+                ->where('supervisor_id', $user->id)
                 ->whereIn('staff_id', $staff->pluck('id'))
                 ->get()->keyBy('staff_id')
             : collect();
@@ -52,11 +54,12 @@ class SupervisorController extends Controller
     {
         $user  = Auth::user();
         $cycle = AppraisalCycle::where('is_active', true)->first();
-        $staff = User::where('supervisor_id', $user->id)->get();
+        $staff = User::supervisedBy($user->id)->get();
 
         $appraisals = $cycle
             ? Appraisal::with('staff')
                 ->where('cycle_id', $cycle->id)
+                ->where('supervisor_id', $user->id)
                 ->whereIn('staff_id', $staff->pluck('id'))
                 ->get()
                 ->keyBy('staff_id')

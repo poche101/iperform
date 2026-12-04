@@ -69,7 +69,8 @@ class RelinkTaskLogs extends Command
             }
 
             $name      = trim(preg_replace('/\s+/', ' ', (string) $user->name));
-            $appraisal = Appraisal::where('staff_id', $staffId)->where('cycle_id', $cycleId)->first();
+            $appraisal = Appraisal::where('staff_id', $staffId)->where('cycle_id', $cycleId)
+                ->where('supervisor_id', $user->supervisor_id)->first();
 
             if ($appraisal && $appraisal->status === 'approved') {
                 $this->warn("#{$staffId} {$name}: appraisal #{$appraisal->id} is already approved, skipped ({$staffLogs->count()} logs).");
@@ -94,8 +95,8 @@ class RelinkTaskLogs extends Command
             DB::transaction(function () use ($user, $staffId, $cycleId, $staffLogs, &$appraisal) {
                 // Same defaults TaskLogController::staffStore uses
                 $appraisal = $appraisal ?: Appraisal::firstOrCreate(
-                    ['staff_id' => $staffId, 'cycle_id' => $cycleId],
-                    ['supervisor_id' => $user->supervisor_id, 'status' => 'drafting']
+                    ['staff_id' => $staffId, 'cycle_id' => $cycleId, 'supervisor_id' => $user->supervisor_id],
+                    ['status' => 'drafting']
                 );
 
                 foreach ($staffLogs as $log) {

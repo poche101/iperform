@@ -79,12 +79,29 @@
                 <option value="{{ $sup->id }}" {{ $s->supervisor_id == $sup->id ? 'selected' : '' }}>{{ $sup->name }}</option>
               @endforeach
             </select>
+            <input type="hidden" name="extras_submitted" value="1">
+            @php $extraIds = $s->additionalSupervisors->pluck('id')->all(); @endphp
+            <details class="relative">
+              <summary class="list-none cursor-pointer text-xs border border-[#e0daf5] rounded-lg px-2.5 py-1.5 text-[#3C3489] hover:bg-[#f5f0ff] whitespace-nowrap">
+                + Other supervisors{{ count($extraIds) ? ' (' . count($extraIds) . ')' : '' }}
+              </summary>
+              <div class="absolute z-20 mt-1 w-56 max-h-56 overflow-y-auto bg-white border border-[#e0daf5] rounded-lg shadow-lg p-2">
+                <div class="text-[10px] text-gray-400 px-1 pb-1">Staff can also send tasks to these supervisors</div>
+                @foreach($supervisors as $sup)
+                  @continue($sup->id === $s->id)
+                  <label class="flex items-center gap-2 px-1 py-1 text-sm text-gray-700 hover:bg-[#faf8ff] rounded cursor-pointer">
+                    <input type="checkbox" name="extra_supervisors[]" value="{{ $sup->id }}" {{ in_array($sup->id, $extraIds) ? 'checked' : '' }}>
+                    {{ $sup->name }}
+                  </label>
+                @endforeach
+              </div>
+            </details>
             <button type="submit" class="text-xs bg-[#3C3489] text-white px-3 py-1.5 rounded-lg hover:bg-[#26215C] transition">Update</button>
           </form>
         </td>
         <td class="py-3 px-4">
           @if($s->supervisor)
-          <span class="text-xs text-green-600 flex items-center gap-1"><i class="ti ti-check"></i> Assigned</span>
+          <span class="text-xs text-green-600 flex items-center gap-1"><i class="ti ti-check"></i> Assigned{{ $s->additionalSupervisors->count() ? ' · +' . $s->additionalSupervisors->count() . ' more' : '' }}</span>
           @else
           <span class="text-xs text-amber-600 flex items-center gap-1"><i class="ti ti-alert-circle"></i> Unassigned</span>
           @endif

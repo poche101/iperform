@@ -371,6 +371,35 @@
 </div>
 @endif
 </form>
+
+{{-- Send back to the staff member to fix (before the appraisal is approved) --}}
+@if(in_array($appraisal->status, ['submitted', 'with_staff_performance'], true))
+<div class="bg-white border border-amber-200 rounded-xl p-5 mt-5" x-data="{ open: false }">
+  <div class="flex items-center justify-between gap-3 flex-wrap">
+    <div>
+      <div class="font-semibold text-gray-800 text-sm">Not properly filled?</div>
+      <div class="text-xs text-gray-500">Send it back to {{ $appraisal->staff->name }} to correct. They can edit and submit again.</div>
+    </div>
+    <button type="button" @click="open = !open" class="inline-flex items-center gap-2 border border-amber-400 text-amber-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-50 transition">
+      <i class="ti ti-arrow-back-up"></i> Send back to staff
+    </button>
+  </div>
+  <form method="POST" action="{{ route('hr.appraisal.return', $appraisal) }}" x-show="open" x-cloak style="display:none" class="mt-4"
+        onsubmit="return confirm('Send this appraisal back to the staff member?')">
+    @csrf
+    <label class="block text-xs font-medium text-gray-500 mb-1">What does the staff member need to fix? (required)</label>
+    <textarea name="return_reason" rows="3" required minlength="5" maxlength="1000"
+              class="w-full border border-[#e0daf5] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#7F77DD]"
+              placeholder="e.g. Section 2 tasks are missing details. Please add them and resubmit.">{{ old('return_reason') }}</textarea>
+    @error('return_reason')<div class="text-xs text-red-500 mt-1">{{ $message }}</div>@enderror
+    <div class="mt-3">
+      <button type="submit" class="inline-flex items-center gap-2 bg-amber-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-amber-700 transition">
+        <i class="ti ti-send"></i> Send back
+      </button>
+    </div>
+  </form>
+</div>
+@endif
 @endsection
 
 @section('scripts')

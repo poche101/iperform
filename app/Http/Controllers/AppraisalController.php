@@ -43,7 +43,10 @@ class AppraisalController extends Controller
         return preg_match('/appraisal$/i', $name) ? $name : $name . ' appraisal';
     }
 
-    /** Staff: view own appraisal for the current active cycle (creates a draft if none exists yet) */
+    /**
+     * Staff: view own appraisal for a cycle. A staff with several supervisors has ONE appraisal per
+     * supervisor, so ?supervisor=ID switches between them (the main supervisor is the default).
+     */
     public function staffShow(Request $request)
     {
         $user = Auth::user();
@@ -51,9 +54,19 @@ class AppraisalController extends Controller
         // Supervisors can pick an earlier month they have not submitted yet (?cycle=ID)
         $cycleOptions = AppraisalCycle::availableFor($user);
         $cycle = AppraisalCycle::resolveFor($user, $request->query('cycle'));
+
+        $mySupervisors = $user->allSupervisors();
+        if ($mySupervisors->isEmpty()) {
+            return redirect()->route('staff.dashboard')
+                ->with('error', 'You have no supervisor assigned yet. Contact HR.');
+        }
+
+        $current = $mySupervisors->firstWhere('id', (int) $request->query('supervisor')) ?? $mySupervisors->first();
+
         $appraisal = Appraisal::with(['kras','tasks','innovations','competencies'])
             ->where('staff_id', $user->id)
             ->where('cycle_id', $cycle->id)
+            ->where('supervisor_id', $current->id)
             ->first();
 
         if (!$appraisal) {
@@ -63,31 +76,27 @@ class AppraisalController extends Controller
                     ->with('error', "The deadline for {$cycle->name} has passed. Contact HR for an extension.");
             }
 
-            $appraisal = Appraisal::create([
-                'cycle_id' => $cycle->id,
-                'staff_id' => $user->id,
-                'supervisor_id' => $user->supervisor_id,
-                'status' => 'drafting',
-                'section5' => [],
-                'section6' => [],
-                'section7_items' => (new Appraisal)->getDefaultSection7(),
-            ]);
-            // Seed default competencies
-            $comps = ['Communication Skills','Teamwork and Collaboration','Problem Solving Ability','Initiative and Proactiveness','Professional Conduct and Work Ethics'];
-            foreach ($comps as $i => $c) {
-                AppraisalCompetency::create(['appraisal_id'=>$appraisal->id,'sn'=>$i+1,'competency'=>$c]);
-            }
-            $appraisal->load(['kras','tasks','innovations','competencies']);
+            $appraisal = Appraisal::forSupervisor($user->id, $cycle->id, $current->id);
         }
 
-            $this->ensureCompetencies($appraisal);   // ADD THIS LINE
+        $this->ensureCompetencies($appraisal);
+        $appraisal->load(['kras','tasks','innovations','competencies']);
 
+        // One tab per supervisor, with the state of that supervisor's appraisal
+        $existing = Appraisal::where('staff_id', $user->id)->where('cycle_id', $cycle->id)->get()->keyBy('supervisor_id');
+        $supervisorTabs = $mySupervisors->map(fn ($sup) => [
+            'supervisor' => $sup,
+            'status'     => $existing[$sup->id]->status ?? null,
+            'active'     => $sup->id === $current->id,
+        ]);
 
         return view('appraisal.show', [
-            'appraisal'    => $appraisal,
-            'cycle'        => $cycle,
-            'cycleOptions' => $cycleOptions,
-            'readOnly'     => !$this->isEditableByStaff($appraisal),
+            'appraisal'      => $appraisal,
+            'cycle'          => $cycle,
+            'cycleOptions'   => $cycleOptions,
+            'supervisorTabs' => $supervisorTabs,
+            'currentSupervisor' => $current,
+            'readOnly'       => !$this->isEditableByStaff($appraisal),
         ]);
     }
 
@@ -219,6 +228,55 @@ class AppraisalController extends Controller
         return redirect()->route('staff.dashboard')->with('success', 'Appraisal submitted to your supervisor!');
     }
 
+    /**
+     * Supervisor (of this appraisal) or Staff Performance: send an appraisal back to the staff to fix.
+     * Works after the staff submitted it, and after the supervisor submitted it to Staff Performance.
+     */
+    public function returnToStaff(Request $request, Appraisal $appraisal)
+    {
+        $user = Auth::user();
+        abort_unless(
+            $user->isStaffPerformance() || ($user->isSupervisor() && $appraisal->supervisor_id === $user->id),
+            403
+        );
+
+        $request->validate([
+            'return_reason' => 'required|string|min:5|max:1000',
+        ], [
+            'return_reason.required' => 'Please say what the staff member needs to fix.',
+            'return_reason.min'      => 'Please give a little more detail about what needs fixing.',
+        ]);
+
+        if ($appraisal->status === 'approved') {
+            return back()->with('error', 'This appraisal is already approved and cannot be sent back.');
+        }
+        if ($appraisal->status === 'drafting') {
+            return back()->with('error', 'This appraisal is already with the staff member and can be edited.');
+        }
+
+        $appraisal->update([
+            'status'               => 'drafting',
+            'submitted_at'         => null,
+            'forwarded_at'         => null,
+            'supervisor_confirmed' => false,
+            'returned_at'          => now(),
+            'returned_by'          => $user->id,
+            'return_reason'        => $request->return_reason,
+        ]);
+
+        $appraisal->loadMissing(['staff', 'cycle']);
+        $cycleName = $appraisal->cycle->name ?? 'the current cycle';
+        $this->kcNotify(
+            $appraisal->staff_id,
+            "iPerform: {$user->name} has sent your {$this->appraisalName($cycleName)} back for correction.\nReason: {$request->return_reason}\n"
+            . route('staff.appraisal', ['cycle' => $appraisal->cycle_id])
+        );
+
+        return redirect()
+            ->route($user->isStaffPerformance() ? 'hr.dashboard' : 'supervisor.dashboard')
+            ->with('success', "{$appraisal->staff->name}'s appraisal was sent back for correction.");
+    }
+
     /** Supervisor: show appraisal for grading (any cycle, any time: the deadline only locks staff) */
     public function supervisorShow(Appraisal $appraisal)
     {
@@ -255,7 +313,7 @@ class AppraisalController extends Controller
 
         $appraisals = $query->orderByDesc('created_at')->paginate(10)->withQueryString();
 
-        $departments = User::where('supervisor_id', Auth::id())
+        $departments = User::supervisedBy(Auth::id())
             ->whereNotNull('department')
             ->distinct()
             ->orderBy('department')

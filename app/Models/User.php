@@ -32,6 +32,39 @@ class User extends Authenticatable
     ];
 
     public function isHR() { return $this->role === 'staff_performance'; }
+
+    /** Extra supervisors (besides the main users.supervisor_id one) this staff member can send tasks to. */
+    public function additionalSupervisors()
+    {
+        return $this->belongsToMany(User::class, 'staff_supervisors', 'staff_id', 'supervisor_id')->withTimestamps();
+    }
+
+    /** Main supervisor first, then the additional ones, without duplicates. */
+    public function allSupervisors()
+    {
+        return collect([$this->supervisor])
+            ->merge($this->additionalSupervisors)
+            ->filter()
+            ->unique('id')
+            ->values();
+    }
+
+    /** True when $supervisorId is this staff member's main or an additional supervisor. */
+    public function hasSupervisor(int $supervisorId): bool
+    {
+        return (int) $this->supervisor_id === $supervisorId
+            || $this->additionalSupervisors()->where('users.id', $supervisorId)->exists();
+    }
+
+    /** Staff this supervisor looks after: as main supervisor or as an additional one. */
+    public function scopeSupervisedBy($query, int $supervisorId)
+    {
+        return $query->where(function ($q) use ($supervisorId) {
+            $q->where('users.supervisor_id', $supervisorId)
+              ->orWhereIn('users.id', \Illuminate\Support\Facades\DB::table('staff_supervisors')
+                  ->where('supervisor_id', $supervisorId)->select('staff_id'));
+        });
+    }
     public function supervisor() { return $this->belongsTo(User::class, 'supervisor_id'); }
     public function subordinates() { return $this->hasMany(User::class, 'supervisor_id'); }
     public function appraisals() { return $this->hasMany(Appraisal::class, 'staff_id'); }

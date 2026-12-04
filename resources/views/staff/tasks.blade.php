@@ -77,6 +77,21 @@
     @csrf
     @if($cycle)<input type="hidden" name="cycle_id" value="{{ $cycle->id }}">@endif
 
+    {{-- Which supervisor is this task for? Only shown when the staff has more than one --}}
+    @if(isset($supervisors) && $supervisors->count() > 1)
+    <div class="mb-4">
+      <label class="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Send to supervisor</label>
+      <select name="supervisor_id" required
+              class="w-full sm:w-72 px-3 py-2 border border-[#e0daf5] rounded-lg text-sm bg-white focus:outline-none focus:border-[#7F77DD]">
+        <option value="">Choose a supervisor…</option>
+        @foreach($supervisors as $sup)
+          <option value="{{ $sup->id }}" {{ (string) old('supervisor_id', request('supervisor')) === (string) $sup->id ? 'selected' : '' }}>{{ $sup->name }}</option>
+        @endforeach
+      </select>
+      @error('supervisor_id')<div class="text-xs text-red-500 mt-1">{{ $message }}</div>@enderror
+    </div>
+    @endif
+
     {{-- Category first: choosing it renames the Title label below --}}
     <div class="mb-4">
       <label class="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
@@ -113,8 +128,10 @@
 
     <div class="mb-3">
       <label id="title-label-new" class="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">{{ $newCategory }}</label>
-      <input name="title" value="{{ old('title') }}" class="w-full px-3 py-2.5 border border-[#e0daf5] rounded-lg text-sm focus:outline-none focus:border-[#7F77DD]" placeholder="e.g. Outreach with my team" required>
+      <input name="title" id="title-new" list="saved-titles" autocomplete="off" value="{{ old('title') }}" oninput="fillSavedTarget(this.value)" class="w-full px-3 py-2.5 border border-[#e0daf5] rounded-lg text-sm focus:outline-none focus:border-[#7F77DD]" placeholder="e.g. Outreach with my team" required>
     </div>
+
+    <datalist id="saved-titles"></datalist>
 
     {{-- Daily: single date --}}
     <div id="daily-fields-new" class="mb-3 {{ $newIsWeekly ? 'hidden' : '' }}">
@@ -509,7 +526,37 @@
 function setCategoryTitle(category) {
   const label = document.getElementById('title-label-new');
   if (label) label.textContent = category;
+  loadSavedTitles(category);
 }
+
+// Titles this person used before, per category. The Title box suggests them as you type,
+// and picking a saved one fills its Target too (if the Target is still empty).
+const SAVED_TITLES = @json($savedTitles ?? new \stdClass);
+
+function currentCategory() {
+  const checked = document.querySelector('input[name="category"]:checked');
+  return checked ? checked.value : 'Routine';
+}
+
+function loadSavedTitles(category) {
+  const list = document.getElementById('saved-titles');
+  if (!list) return;
+  list.innerHTML = '';
+  (SAVED_TITLES[category] || []).forEach(item => {
+    const opt = document.createElement('option');
+    opt.value = item.title;
+    list.appendChild(opt);
+  });
+}
+
+function fillSavedTarget(value) {
+  const target = document.querySelector('#title-new')?.form?.querySelector('[name="target"]');
+  if (!target || target.value.trim() !== '') return;
+  const match = (SAVED_TITLES[currentCategory()] || []).find(i => i.title.toLowerCase() === value.trim().toLowerCase());
+  if (match && match.target) target.value = match.target;
+}
+
+document.addEventListener('DOMContentLoaded', () => loadSavedTitles(currentCategory()));
 
 function toggleEditTask(id) {
   const display = document.getElementById('display-' + id);

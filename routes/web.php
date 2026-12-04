@@ -115,6 +115,7 @@ Route::middleware(['auth'])->prefix('supervisor')->name('supervisor.')->group(fu
     Route::get('/appraisal/{appraisal}', [AppraisalController::class, 'supervisorShow'])->name('appraisal.show');
     Route::post('/appraisal/{appraisal}/save', [AppraisalController::class, 'supervisorSave'])->name('appraisal.save');
     Route::post('/appraisal/{appraisal}/forward', [AppraisalController::class, 'supervisorForward'])->name('appraisal.forward');
+    Route::post('/appraisal/{appraisal}/return', [AppraisalController::class, 'returnToStaff'])->name('appraisal.return');
     // Per-row comment (KRA / task / idea) saved from the comment drawer
     Route::post('/appraisal/{appraisal}/comment', [AppraisalCommentController::class, 'store'])->name('appraisal.comment');
 });
@@ -153,6 +154,7 @@ Route::middleware(['auth'])->prefix('hr')->name('hr.')->group(function () {
     Route::get('/appraisal/{appraisal}', [AppraisalController::class, 'hrShow'])->name('appraisal.show');
     Route::post('/appraisal/{appraisal}/auto-calculate', [AppraisalController::class, 'hrAutoCalculate'])->name('appraisal.calculate');
     Route::post('/appraisal/{appraisal}/approve', [AppraisalController::class, 'hrApprove'])->name('appraisal.approve');
+    Route::post('/appraisal/{appraisal}/return', [AppraisalController::class, 'returnToStaff'])->name('appraisal.return');
     Route::post('/appraisal/{appraisal}/ai-comment', [AppraisalController::class, 'aiComment'])->name('appraisal.ai-comment');
 });
 

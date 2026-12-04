@@ -33,6 +33,7 @@ class Appraisal extends Model
         'staff_performance_s1_weighted','staff_performance_s2_weighted','staff_performance_s3_weighted','staff_performance_s4_weighted',
         'staff_performance_overall','staff_performance_grade','staff_performance_comments',
         'submitted_at','forwarded_at','approved_at',
+        'returned_at','returned_by','return_reason',   // sent back to the staff for correction
         // Section 7 extras (see migration add_section7_extras_to_appraisals_table)
         'section7_misconduct',
         'overall_contribution_score','key_strengths_score','areas_for_improvement_score',
@@ -48,6 +49,7 @@ class Appraisal extends Model
         'submitted_at'         => 'datetime',
         'forwarded_at'         => 'datetime',
         'approved_at'          => 'datetime',
+        'returned_at'          => 'datetime',
     ];
 
     // -------------------------------------------------------
@@ -101,6 +103,7 @@ class Appraisal extends Model
     public function cycle()        { return $this->belongsTo(AppraisalCycle::class); }
     public function staff()        { return $this->belongsTo(User::class, 'staff_id'); }
     public function supervisor()   { return $this->belongsTo(User::class, 'supervisor_id'); }
+    public function returnedBy()   { return $this->belongsTo(User::class, 'returned_by'); }
 
     public function kras()         { return $this->hasMany(AppraisalKra::class)->orderBy('sn'); }
     public function tasks()        { return $this->hasMany(AppraisalTask::class)->orderBy('sn'); }
@@ -171,6 +174,28 @@ class Appraisal extends Model
             $score >= 30  => 'E',
             default       => 'F',
         };
+    }
+
+    /**
+     * The appraisal a staff member keeps for ONE supervisor in ONE cycle.
+     * A staff with several supervisors has a separate appraisal for each of them.
+     */
+    public static function forSupervisor(int $staffId, int $cycleId, int $supervisorId): self
+    {
+        $appraisal = static::firstOrCreate(
+            ['staff_id' => $staffId, 'cycle_id' => $cycleId, 'supervisor_id' => $supervisorId],
+            ['status' => 'drafting']
+        );
+
+        if ($appraisal->wasRecentlyCreated) {
+            $appraisal->forceFill([
+                'section5'       => [],
+                'section6'       => [],
+                'section7_items' => $appraisal->getDefaultSection7(),
+            ])->save();
+        }
+
+        return $appraisal;
     }
 
     public function getDefaultSection7(): array

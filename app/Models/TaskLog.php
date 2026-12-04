@@ -9,6 +9,7 @@ class TaskLog extends Model
 {
     protected $fillable = [
         'staff_id',
+        'supervisor_id',        // the supervisor the staff chose (NULL = main supervisor)
         'cycle_id',
         'appraisal_id',
         'log_type',             // daily | weekly
@@ -40,6 +41,25 @@ class TaskLog extends Model
     public function staff()    { return $this->belongsTo(User::class, 'staff_id'); }
     public function cycle()    { return $this->belongsTo(AppraisalCycle::class); }
     public function reviewer() { return $this->belongsTo(User::class, 'reviewed_by'); }
+    public function supervisor() { return $this->belongsTo(User::class, 'supervisor_id'); }
+
+    /** The supervisor responsible for this task: the one chosen at logging time, else the staff's main one. */
+    public function routedSupervisorId(): ?int
+    {
+        return $this->supervisor_id ?: ($this->staff?->supervisor_id);
+    }
+
+    /** Tasks this supervisor should see and grade (sent to them, or unrouted tasks of their own main staff). */
+    public function scopeVisibleTo(Builder $query, User $supervisor): Builder
+    {
+        return $query->where(function ($q) use ($supervisor) {
+            $q->where('task_logs.supervisor_id', $supervisor->id)
+              ->orWhere(function ($q2) use ($supervisor) {
+                  $q2->whereNull('task_logs.supervisor_id')
+                     ->whereIn('task_logs.staff_id', User::where('supervisor_id', $supervisor->id)->select('id'));
+              });
+        });
+    }
 
     public function appraisal()
     {
